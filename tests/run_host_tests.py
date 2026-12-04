@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Build and run the host-side tests. No device, no stock firmware needed.
 
-    python tests/run_host_tests.py [--cc gcc] [--dbroot DIR]
+    python tests/run_host_tests.py [--cc gcc] [--dbroot DIR] [-k NAME]
 
 --dbroot runs the DBROOT tests against another database directory (for
 example a private copy of your own player's DBROOT). Without it the fictional
 fixture from tests/make_fixture_dbroot.py is generated and used; the expected
 values in tests/fixture_dataset.h only hold for that fixture.
+
+-k runs only tests whose names contain NAME, which is useful for quick local
+iteration (for example, ``-k shuffle`` or ``-k keypad``).
 """
 import argparse
 import concurrent.futures
@@ -68,10 +71,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cc", default="gcc")
     ap.add_argument("--dbroot")
+    ap.add_argument("-k", metavar="NAME", help="run tests whose names contain NAME")
     a = ap.parse_args()
     os.makedirs(OUT, exist_ok=True)
+
+    test_names = list(CORE) + ["keypad"]
+    selected = [name for name in test_names if a.k is None or a.k in name]
+    if not selected:
+        ap.error(f"no tests match {a.k!r}; choose from: {', '.join(test_names)}")
+
     db = a.dbroot
-    if not db:
+    if not db and any(name in NEEDS_DB for name in selected):
         db = os.path.join(OUT, "fixture_dbroot")
         rc, log = sh([sys.executable, os.path.join(ROOT, "tests", "make_fixture_dbroot.py"), db])
         print(log.strip())
@@ -79,13 +89,17 @@ def main():
             return 1
 
     failed = []
+    results = []
     base = [a.cc, "-std=gnu11", "-O2", "-Wall"]
     for name, files in CORE.items():
+        if name not in selected:
+            continue
         exe = os.path.join(OUT, f"test_{name}{EXE}")
         rc, log = sh(base + ["-o", exe] + [os.path.join(ROOT, f) for f in files])
         if rc:
             print(f"{name:8} BUILD FAILED\n{log}")
             failed.append(name)
+            results.append((name, "BUILD FAILED", "compiler error"))
             continue
         rc, log = sh([exe] + ([db] if name in NEEDS_DB else []))
         last = log.strip().splitlines()[-1] if log.strip() else ""
@@ -93,28 +107,39 @@ def main():
         if rc:
             print(log)
             failed.append(name)
+        results.append((name, "OK" if rc == 0 else "FAILED", last))
 
     # Keypad translation + end-to-end UI navigation (links LVGL and the NOVA UI).
-    ui_cflags = ["-std=gnu11", "-O1", "-w", "-DLV_CONF_INCLUDE_SIMPLE", "-DLV_COLOR_16_SWAP=0",
-                 f"-I{os.path.join(ROOT, 'src')}", f"-I{LVGL}", f"-I{os.path.join(ROOT, 'src', 'ui')}"]
-    lib = build_lvgl(a.cc, ui_cflags)
-    ui_srcs = [os.path.join(ROOT, "tests", "test_keypad_nav.c")]
-    for sub in ("core", "app", "ui", os.path.join("ui", "fonts")):
-        ui_srcs += sorted(glob.glob(os.path.join(ROOT, "src", sub, "*.c")))
-    exe = os.path.join(OUT, f"test_keypad_nav{EXE}")
-    rc, log = sh([a.cc] + ui_cflags + ["-o", exe] + ui_srcs + [lib, "-lm"])
-    if rc:
-        print(f"keypad   BUILD FAILED\n{log}")
-        failed.append("keypad_nav")
-    else:
-        rc, log = sh([exe])
-        last = log.strip().splitlines()[-1] if log.strip() else ""
-        print(f"keypad   {'ok ' if rc == 0 else 'FAIL'} {last}")
+    if "keypad" in selected:
+        ui_cflags = ["-std=gnu11", "-O1", "-w", "-DLV_CONF_INCLUDE_SIMPLE", "-DLV_COLOR_16_SWAP=0",
+                     f"-I{os.path.join(ROOT, 'src')}", f"-I{LVGL}", f"-I{os.path.join(ROOT, 'src', 'ui')}"]
+        lib = build_lvgl(a.cc, ui_cflags)
+        ui_srcs = [os.path.join(ROOT, "tests", "test_keypad_nav.c")]
+        for sub in ("core", "app", "ui", os.path.join("ui", "fonts")):
+            ui_srcs += sorted(glob.glob(os.path.join(ROOT, "src", sub, "*.c")))
+        exe = os.path.join(OUT, f"test_keypad_nav{EXE}")
+        rc, log = sh([a.cc] + ui_cflags + ["-o", exe] + ui_srcs + [lib, "-lm"])
         if rc:
-            print(log)
+            print(f"keypad   BUILD FAILED\n{log}")
             failed.append("keypad_nav")
+            results.append(("keypad", "BUILD FAILED", "compiler error"))
+        else:
+            rc, log = sh([exe])
+            last = log.strip().splitlines()[-1] if log.strip() else ""
+            print(f"keypad   {'ok ' if rc == 0 else 'FAIL'} {last}")
+            if rc:
+                print(log)
+                failed.append("keypad_nav")
+            results.append(("keypad", "OK" if rc == 0 else "FAILED", last))
 
-    print("ALL OK" if not failed else f"FAILED: {', '.join(failed)}")
+    print("\nSummary")
+    name_width = max(len("test"), *(len(name) for name, _, _ in results))
+    status_width = max(len("status"), *(len(status) for _, status, _ in results))
+    print(f"{'test':<{name_width}}  {'status':<{status_width}}  result")
+    print(f"{'-' * name_width}  {'-' * status_width}  {'-' * 6}")
+    for name, status, detail in results:
+        print(f"{name:<{name_width}}  {status:<{status_width}}  {detail}")
+    print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed")
     return 1 if failed else 0
 
 
