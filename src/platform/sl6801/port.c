@@ -17,6 +17,26 @@
 #include <string.h>
 #include <stdint.h>
 
+#ifdef NOVA_PORT_HOST_TEST
+extern volatile uint8_t nova_host_lcd_busy;
+extern volatile uint8_t nova_host_key_mailbox;
+extern volatile uint8_t nova_host_view_active;
+extern int nova_host_start_result;
+#define NOVA_NOINIT
+#define NOVA_LCD_BUSY (&nova_host_lcd_busy)
+#define NOVA_KEY_MAILBOX (&nova_host_key_mailbox)
+#define NOVA_VIEW_ACTIVE (&nova_host_view_active)
+#define NOVA_BUSY_TIMEOUT 3u
+#define NOVA_ENTRY_SECTION
+#else
+#define NOVA_NOINIT __attribute__((section(".noinit")))
+#define NOVA_LCD_BUSY ((volatile uint8_t *)0x0081D46Au)
+#define NOVA_KEY_MAILBOX ((volatile uint8_t *)0x00823D7Cu)
+#define NOVA_VIEW_ACTIVE ((volatile uint8_t *)0x0081BC6Cu)
+#define NOVA_BUSY_TIMEOUT 500000u
+#define NOVA_ENTRY_SECTION __attribute__((section(".text.nova_entry")))
+#endif
+
 /* Stock LCD device: flush path used by the stock LVGL flush_cb (0x811674) */
 typedef struct {
 	uint8_t cmd;            /* 4 = write window */
@@ -83,7 +103,7 @@ static struct {
 	uint32_t head;
 	uint32_t pump_count;
 	nova_diag_entry_t entries[30];
-} diag_buf __attribute__((section(".noinit")));
+} diag_buf NOVA_NOINIT;
 
 static inline void diag_log(uint8_t ev, uint8_t d0, uint8_t d1, uint8_t d2) {
 	uint32_t idx = diag_buf.head % 30;
@@ -107,8 +127,8 @@ static void flush_cb(lv_disp_drv_t *drv, const lv_area_t *a, lv_color_t *px) {
 	if (sl_lcd_dev) {
 		sl_lcd_write(sl_lcd_dev, px, 0, &r);
 		/* Wait for LCD SPI/DMA hardware transfer to finish before releasing buffer */
-		volatile uint8_t *lcd_busy = (volatile uint8_t *)0x0081D46Au;
-		uint32_t timeout = 500000;
+		volatile uint8_t *lcd_busy = NOVA_LCD_BUSY;
+		uint32_t timeout = NOVA_BUSY_TIMEOUT;
 		while (*lcd_busy && --timeout) {
 			__asm volatile("nop");
 		}
@@ -147,7 +167,13 @@ static void tick(void) {
 #define stock_handler_running   (*(volatile const uint8_t *)0x00823E9Du != 0)
 #define stock_timer_iterating   (*(void *volatile const *)0x0081D2D0u != NULL)
 
-static inline void dmb(void) { __asm volatile("dmb ish" ::: "memory"); }
+static inline void dmb(void) {
+#ifdef NOVA_PORT_HOST_TEST
+	__asm volatile("" ::: "memory");
+#else
+	__asm volatile("dmb ish" ::: "memory");
+#endif
+}
 
 /* NOVA lifecycle states */
 enum {
@@ -164,7 +190,7 @@ static struct {
 	void *pump;             /* stock lv_timer driving NOVA */
 	volatile uint8_t state; /* NOVA_* lifecycle state */
 	uint8_t reentry;        /* ViewTask-only reentry guard */
-} st __attribute__((section(".noinit")));
+} st NOVA_NOINIT;
 #define ST_MAGIC 0x4E4F5641u
 
 static void stock_gui_pause(int pause) {
@@ -524,6 +550,9 @@ static void sw_clock_set(int m) {
 
 /* Runs ONLY on ViewTask (from nova_lifecycle_startup inside pump) */
 static int start(void) {
+#ifdef NOVA_PORT_HOST_TEST
+	return nova_host_start_result;
+#else
 	static lv_disp_draw_buf_t buf;
 	static lv_color_t b1[NOVA_W * 20];
 	static lv_disp_drv_t disp;
@@ -584,13 +613,16 @@ static int start(void) {
 	lv_refr_now(NULL);
 
 	return 0;
+#endif
 }
 
 extern uint32_t _sidata[], _sdata[], _edata[], _sbss[], _ebss[];
 
 static void crt_init(void) {
+#ifndef NOVA_PORT_HOST_TEST
 	memcpy(_sdata, _sidata, (size_t)((char *)_edata - (char *)_sdata));
 	memset(_sbss, 0, (size_t)((char *)_ebss - (char *)_sbss));
+#endif
 }
 
 static void nova_exit(void) {
@@ -661,7 +693,7 @@ static void pump(void *timer) {
 		}
 		/* Assert ViewTask active flag so ViewTask continuously loops,
 		 * runs lv_timer_handler, and legitimately feeds Task 3 watchdog at 0x00CF82A4 */
-		*(volatile uint8_t *)0x0081BC6Cu |= 1;
+		*NOVA_VIEW_ACTIVE |= 1;
 
 		diag_buf.pump_count++;
 		tick();
@@ -677,20 +709,24 @@ static void pump(void *timer) {
 
 /* Intercepts "bl page24_init" at 0x00D0DD34 in switch_page (PreTask).
  * Must be at entry point 0x00DA4001 (.text.nova_entry). */
-void __attribute__((section(".text.nova_entry"))) nova_entry(uint32_t from_page, uint32_t arg1, uint32_t ctrl_id) {
+void NOVA_ENTRY_SECTION nova_entry(uint32_t from_page, uint32_t arg1, uint32_t ctrl_id) {
 	diag_log(0x01, (uint8_t)from_page, (uint8_t)arg1, (uint8_t)ctrl_id);
 
 	/* 1. Wake ViewTask first so sl_page24_init IPC helpers (0x00D0D818, 0x00D0D880)
 	 * successfully post handshake messages to Task 2 (MainTask) and ViewTask */
-	*(volatile uint8_t *)0x0081BC6Cu |= 1;
+	*NOVA_VIEW_ACTIVE |= 1;
 	sl_page24_init(from_page, arg1, ctrl_id);
 	diag_log(0x02, (uint8_t)sl_page_state[10], (uint8_t)sl_page_state[11], (uint8_t)sl_page_state[0x68]);
 
 	/* Discard any residual keystroke in mailbox from before page switch */
-	*(volatile uint8_t *)0x00823D7Cu = 0;
+	*NOVA_KEY_MAILBOX = 0;
 
 	/* 2. Validate .noinit against this boot */
+#ifdef NOVA_PORT_HOST_TEST
+#define NOVA_IN_SRAM(p) (1)
+#else
 #define NOVA_IN_SRAM(p) ((uintptr_t)(p) >= 0x00800000u && (uintptr_t)(p) < 0x00880000u)
+#endif
 	if (st.magic != ST_MAGIC || st.state > NOVA_PARKED ||
 	    (st.pump && (!NOVA_IN_SRAM(st.pump) ||
 	                 *(void **)((uint8_t *)st.pump + 8) != (void *)pump))) {
