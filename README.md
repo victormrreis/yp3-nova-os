@@ -1,15 +1,9 @@
 # YP3 NOVA OS
 
-**Open-source firmware research and an experimental user interface for
-Smartlink SL6801-based MP3 players** — ARM reverse engineering, LVGL,
-firmware patching and hardware diagnostics.
+I wanted to browse a music library on a 128 × 160 MP3 player using a new interface while keeping the original audio decoder and drivers. The last hardware test got as far as the **“Músicas” screen**. The keys had no visible effect. About five seconds later, the player rebooted.
 
 > [!WARNING]
-> **Experimental firmware research — not production-ready. Development
-> currently on hold. Contributions welcome.**
-> Installing anything derived from this repository modifies your player's
-> firmware and can brick it. No recovery method for a non-booting player has
-> been proven. Read [SECURITY.md](SECURITY.md) first.
+> **Experimental firmware research. Development is on hold.** Installing a modified image can permanently disable the player. No recovery method has been demonstrated for a unit that stops booting. Read [SECURITY.md](SECURITY.md) first. You can run the [host tests](#building) without connecting a device.
 
 [Leia em português](README.pt-BR.md) ·
 [Current status](docs/CURRENT_STATUS.md) ·
@@ -17,61 +11,39 @@ firmware patching and hardware diagnostics.
 [History](docs/history/DEVELOPMENT_HISTORY.md) ·
 [Contributing](CONTRIBUTING.md)
 
----
-
 ## What this is
 
-Cheap MP3 players built on the **Smartlink SL6801** (an ARMv7-M SoC with a
-2 MiB SPI NOR flash and a 128×160 SPI LCD) ship with a closed firmware and a
-limited interface. **NOVA** is an attempt to run a new music-player interface
-— built with [LVGL](https://lvgl.io) — *inside* the stock firmware, reusing
-its drivers, file system, music database, audio decoder and Bluetooth stack.
+NOVA is an experimental [LVGL](https://lvgl.io) interface that runs inside the original firmware of a **Smartlink SL6801** MP3 player. The name dates back to the first prototype. The scope is limited to the interface and its integration with the original firmware.
 
-The project has two halves:
+The test unit has an ARMv7-M processor, 2 MiB of SPI NOR flash and a 128 × 160 SPI display. **All stock addresses in this repository apply only to firmware YP3 2.0.43.**
 
-1. **NOVA itself**: an LVGL 8.0.2 UI (home carousel, library, search,
-   now-playing, favourites, settings, Bluetooth, clock), a library engine that
-   streams the stock music database, and a device port that calls stock
-   functions found by reverse engineering.
-2. **The knowledge needed to get it there**: flash layout, update format,
-   boot flow, RTOS tasks, the page system, the keypad pipeline, the LCD path,
-   and a careful record of eight physical tests — mostly failures.
-
-The unit studied runs stock firmware **YP3 2.0.43**. Every stock address in
-this repository is specific to that version.
+- **Interface.** The LVGL 8.0.2 prototype includes a home carousel, library, search, now playing, favourites, settings, Bluetooth and a clock. Its library engine streams the existing music database. The device port calls functions identified in the original firmware to reuse its drivers, file system, audio decoder and Bluetooth stack.
+- **Research.** The notes trace the flash layout, update format, boot sequence, RTOS tasks, page system, keypad and display. They record all eight physical tests, including the failed attempts.
 
 ## Why it is public
 
-The project consumed a lot of reverse-engineering and hardware testing time
-and reached a point where the next steps need fresh eyes. Rather than let the
-findings rot on one computer, they are published so that anyone with the same
-hardware can understand, reproduce and continue the work.
+The simulator can draw an entire library. The real player stopped after one frame. I published the code and test history so someone picking up the project can see which assumptions held up on the hardware, which ones failed and what remains to be checked.
 
 ## Status at a glance
 
-| Area | State |
+The last test on a physical device was a **single run of AG7 Hotfix** (`PROVEN_PHYSICAL`).
+
+| Area | Evidence |
 |---|---|
-| NOVA renders on the real player | **Partially** — the first frame appears (`PROVEN_PHYSICAL`) |
-| Navigation with the physical keys | **Not working** — no key response observed |
-| Stability | **Spontaneous reboot ~5 s after entry**; cause not confirmed |
-| Return to the stock UI | Never observed (the reboot returns to stock Home) |
-| Audio, Bluetooth, favourites, EQ on the device | Written, **never tested** on hardware |
-| Payload build | Reproducible, byte-identical to the last candidate |
-| Host tests | 8 suites pass in CI (fictional data) |
-| Flash layout, `update.up`, boot flow, hook, gate | Documented from bytes, several confirmed physically |
+| Screen | The first frame of “Músicas” appeared on the player. The black stripes seen in the first AG7 build were gone. |
+| Physical keys | No visible response during the five-second test window. |
+| Stability | The player rebooted on its own. The cause remains open. |
+| Return to the original interface | The reboot brought back the original Home screen. No normal exit from NOVA was observed. |
+| Audio, Bluetooth, favourites and equaliser | Implemented in the source. Never tested on the device. |
+| ARM payload | The source reproduces the last candidate, **AG7 Hotfix Final v2**, byte for byte. This build has never run on the player. |
+| Host tests | CI runs eight test suites using fictional data. |
+| Firmware research | The flash layout, `update.up` format, boot flow, hook and gate are documented. Hardware results cover only part of this work. |
 
-Full details, the last tested build and its SHA-256, competing hypotheses and
-where to start: **[docs/CURRENT_STATUS.md](docs/CURRENT_STATUS.md)**.
-
-> NOVA is **not** a complete operating system and is not close to being one.
-> The name stuck from the start of the project.
+[Current status](docs/CURRENT_STATUS.md) separates the two builds, lists the recorded SHA-256 values and explains what evidence is still missing.
 
 ## Screenshots
 
-These come from the **Windows simulator** with a **fictional** music library.
-They show the intended UI, **not** the device. No photograph of NOVA running
-on the real player was taken; the only on-device observations are written
-descriptions in the [history](docs/history/DEVELOPMENT_HISTORY.md).
+These images show the **Windows simulator with a fictional library**. The only record of NOVA on the physical device is the [written test history](docs/history/DEVELOPMENT_HISTORY.md). No device photographs were taken.
 
 | Home | Tracks | Now playing | Search | Settings |
 |---|---|---|---|---|
@@ -80,6 +52,8 @@ descriptions in the [history](docs/history/DEVELOPMENT_HISTORY.md).
 ![Home carousel](assets/screenshots/simulator/home_carousel.png)
 
 ## How it works
+
+The diagram shows the intended path through the firmware. On hardware, only the initial screen appeared. Input and continued rendering remain unverified.
 
 ```mermaid
 flowchart LR
@@ -93,21 +67,12 @@ flowchart LR
     K["keys → stock mailbox"] --> L
 ```
 
-* **Stock firmware** stays in place and boots normally. NOVA lives in unused
-  flash (`0x1A4000`) and is entered only from the "Gravador" (voice recorder)
-  menu item, so a crash in NOVA has so far always ended back in a working
-  stock firmware.
-* **Hook**: one `bl` instruction inside `switch_page` is redirected.
-* **Gate**: 136 bytes of Thumb-2 that verify the payload trailer and CRC16
-  and fall back to the stock recorder on any mismatch.
-* **`nova_entry`** runs on the page task (PreTask), calls the real stock page
-  constructor, pauses the stock display refresh and registers a 20 ms timer.
-* **`pump`** runs on the graphics task (ViewTask) inside the stock LVGL timer
-  handler and drives NOVA's own LVGL instance.
-* **Input** comes from the stock key mailbox; **output** goes through the
-  stock LCD driver (SPI + DMA).
+- The original firmware boots as usual. Selecting **Gravador** (voice recorder) opens the path to NOVA in unused flash at `0x1A4000`. The player has returned to the stock Home screen after the observed crashes. Recovery is not guaranteed.
+- A single redirected `bl` instruction in `switch_page` leads to a 136-byte Thumb-2 gate. It checks the payload trailer and CRC16. A mismatch sends control back to the original recorder.
+- On the page task (PreTask), `nova_entry` calls the original page constructor, pauses the stock display refresh and registers a 20 ms timer.
+- On the graphics task (ViewTask), the stock LVGL timer handler calls `pump` to drive a separate LVGL instance. The port reads the stock key mailbox and writes to the stock LCD driver over SPI and DMA.
 
-Read more: [architecture](docs/architecture/ARCHITECTURE.md) ·
+[architecture](docs/architecture/ARCHITECTURE.md) ·
 [firmware layout](docs/firmware/FIRMWARE_LAYOUT.md) ·
 [`update.up`](docs/firmware/UPDATE_UP_FORMAT.md) ·
 [bootloader](docs/bootloader/BOOTLOADER.md) ·
@@ -121,8 +86,7 @@ Read more: [architecture](docs/architecture/ARCHITECTURE.md) ·
 
 ## Building
 
-Windows 11 was the development platform; Linux works for everything except
-the simulator. Details: **[docs/getting-started/BUILDING.md](docs/getting-started/BUILDING.md)**.
+Development used Windows 11. Linux supports the tests and payload build. The simulator requires Windows. See the [build guide](docs/getting-started/BUILDING.md) for prerequisites.
 
 ```text
 git clone --recurse-submodules https://github.com/victormrreis/yp3-nova-os.git
@@ -131,9 +95,7 @@ python tests/run_host_tests.py          # host tests, fictional data
 python tools/host/build_firmware.py     # ARM payload (arm-none-eabi-gcc 14.2.Rel1)
 ```
 
-The payload build needs no proprietary input and reproduces the last
-candidate's `nova_fw.bin` bit-for-bit. Producing an installable package
-requires a flash dump of **your own** player:
+The ARM payload build reproduces `nova_fw.bin` for **AG7 Hotfix Final v2** without proprietary input. To create an installable package you need a flash dump from **your own** player.
 
 ```text
 python tools/host/verify_stock.py my_dump.bin
@@ -144,20 +106,16 @@ No stock firmware, dump, or vendor tool is distributed here.
 
 ## Risks
 
-* The player can crash, reboot in a loop, corrupt its firmware or stop booting.
-* Offline validation has passed for every candidate that later failed on
-  hardware.
-* A reboot into stock Home does **not** mean the stock firmware was restored.
-* Recovery of a non-booting player (ROM USB mode or an external SPI
-  programmer) has **never** been demonstrated on this hardware.
-* Nothing here is safe "100 %". See [SECURITY.md](SECURITY.md) and
-  [recovery](docs/recovery/RECOVERY.md).
+- The player can crash, enter a reboot loop, corrupt its firmware or stop booting.
+- Every candidate that failed on hardware had passed offline validation.
+- Returning to the stock Home screen after a reboot **does not restore the original firmware**. The modified image stays in flash.
+- Neither ROM USB mode nor an external SPI programmer has been proven to recover a non-booting unit. Review [SECURITY.md](SECURITY.md) and the [recovery notes](docs/recovery/RECOVERY.md) before considering a hardware test.
 
 ## Repository layout
 
 | Path | Content |
 |---|---|
-| [`src/`](src/) | NOVA: `ui/`, `app/`, `core/`, `platform/sl6801/` (device port, linker script, gate), `lv_conf.h` |
+| [`src/`](src/) | `ui/`, `app/`, `core/`, `platform/sl6801/` (device port, linker script, gate), `lv_conf.h` |
 | [`tests/`](tests/) | host unit tests + fixture generator + runner |
 | [`sim/`](sim/) | Windows simulator |
 | [`tools/host/`](tools/host/) | offline build, patch, package, verify |
@@ -171,19 +129,13 @@ No stock firmware, dump, or vendor tool is distributed here.
 
 ## Contributing
 
-Issues, documentation, firmware analysis and fixes are welcome — see
-[CONTRIBUTING.md](CONTRIBUTING.md) and the
-[issues](https://github.com/victormrreis/yp3-nova-os/issues). The best
-starting points are listed in [docs/CURRENT_STATUS.md](docs/CURRENT_STATUS.md).
-Reviews may be slow: the project is on hold, not abandoned.
+The most useful starting point is [the list of open questions](docs/CURRENT_STATUS.md). Read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting a finding, a documentation change or a fix. You can also [open an issue](https://github.com/victormrreis/yp3-nova-os/issues). Contributions are welcome, though reviews may take time while development is paused.
 
 ## Licence
 
-Code: [MIT](LICENSE). Documentation and screenshots: [CC BY 4.0](LICENSE-DOCS).
-Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-Provenance of every class of material:
-[docs/PROVENANCE_AND_LICENSING.md](docs/PROVENANCE_AND_LICENSING.md).
-This project is not affiliated with Smartlink or any device vendor.
+The [MIT licence](LICENSE) covers the code. [CC BY 4.0](LICENSE-DOCS) covers the documentation and screenshots. See the [third-party notices](THIRD_PARTY_NOTICES.md) and the [provenance and licensing guide](docs/PROVENANCE_AND_LICENSING.md) for the source and terms of each type of material.
+
+This project is independent of Smartlink and all device vendors.
 
 ## Acknowledgements
 
