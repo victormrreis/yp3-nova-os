@@ -31,6 +31,7 @@ CORE = {
     "player":  ["tests/test_player.c", "src/app/nova_player.c", "src/app/nova_lib.c",
                 "src/core/nova_dbroot.c", "src/core/nova_shuffle.c", "src/core/nova_search.c"],
     "avrcp":   ["tests/test_avrcp.c", "src/core/nova_avrcp.c"],
+    "port":    ["tests/test_port.c"],
 }
 NEEDS_DB = {"dbroot", "lib", "search", "stream", "player"}
 
@@ -79,7 +80,7 @@ def main():
             return 1
 
     failed = []
-    base = [a.cc, "-std=gnu11", "-O2", "-Wall"]
+    base = [a.cc, "-std=gnu11", "-O2", "-Wall", f"-I{os.path.join(ROOT, 'src')}", f"-I{LVGL}"]
     for name, files in CORE.items():
         exe = os.path.join(OUT, f"test_{name}{EXE}")
         rc, log = sh(base + ["-o", exe] + [os.path.join(ROOT, f) for f in files])
