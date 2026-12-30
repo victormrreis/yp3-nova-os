@@ -1,76 +1,49 @@
 # YP3 NOVA OS — introdução em português
 
-> [!WARNING]
-> **Pesquisa experimental de firmware — não está pronta para uso.
-> Desenvolvimento em pausa. Contribuições são bem-vindas.**
-> Instalar qualquer coisa derivada deste repositório altera o firmware do
-> aparelho e pode inutilizá-lo. Nenhum método de recuperação de um aparelho
-> que não liga foi comprovado. Leia o [SECURITY.md](SECURITY.md) (em inglês)
-> antes de tudo.
+Queria navegar pela biblioteca de músicas de um tocador de MP3 com uma interface nova, aproveitando os drivers e o decodificador de áudio originais. No último teste físico, a tela **Músicas** apareceu. As teclas não deram resposta visível e, cerca de cinco segundos depois, o aparelho reiniciou sozinho.
 
-A documentação técnica completa está em inglês, para alcançar mais gente.
-Esta página resume o projeto para quem prefere começar em português.
+> [!WARNING]
+> **Pesquisa experimental de firmware. O desenvolvimento está em pausa.** Instalar uma imagem modificada pode inutilizar o aparelho. Ainda não há um método comprovado de recuperação se ele parar de ligar. Leia o [SECURITY.md](SECURITY.md) antes de qualquer intervenção. Os [testes no computador](#compilar-e-testar) dispensam o aparelho.
+
+[Documentação em inglês](README.md) · [Estado atual](#estado-atual) · [Histórico dos testes](#histórico-resumido) · [Como participar](#como-participar)
 
 ## O que é
 
-Tocadores de MP3 baratos baseados no SoC **Smartlink SL6801** (ARMv7-M,
-flash SPI NOR de 2 MiB, tela SPI de 128×160) vêm com um firmware fechado e
-uma interface limitada. O **NOVA** é uma tentativa de rodar uma nova
-interface de tocador de música, feita com [LVGL](https://lvgl.io), **dentro**
-do firmware original, reaproveitando os drivers, o sistema de arquivos, o
-banco de músicas, o decodificador de áudio e o Bluetooth do próprio aparelho.
+O NOVA é uma interface experimental feita com [LVGL](https://lvgl.io) para rodar dentro do firmware original de um tocador com chip **Smartlink SL6801**. A proposta é aproveitar o sistema de arquivos, o banco de músicas, o áudio e o Bluetooth do próprio aparelho. O nome “OS” ficou desde o início do projeto, que hoje se limita à interface e à integração com o firmware.
 
-O aparelho estudado roda o firmware original **YP3 2.0.43**. Todos os
-endereços do firmware original usados aqui valem só para essa versão.
-
-O nome "OS" ficou do início do projeto: o NOVA **não** é um sistema
-operacional completo.
+A unidade estudada usa processador ARMv7-M, memória flash SPI NOR de 2 MiB e tela SPI de 128 × 160 pixels. **Os endereços de memória documentados só valem para o firmware YP3 2.0.43.**
 
 ## Estado atual
 
-* A interface NOVA **chegou a aparecer** na tela do aparelho real (primeiro
-  quadro, tela "Músicas").
-* **Nenhuma tecla** produziu resposta visível.
-* O aparelho **reinicia sozinho cerca de 5 segundos** depois de entrar no NOVA
-  e volta para a tela inicial original. A causa não foi confirmada; há
-  hipóteses concorrentes.
-* Áudio, Bluetooth, favoritos e equalizador estão escritos, mas **nunca foram
-  testados** no aparelho.
-* Uma última versão ("AG7 Hotfix Final v2") foi gerada e pode ser
-  reproduzida bit a bit a partir deste repositório, mas **nunca foi instalada**.
+- **No aparelho, com AG7 Hotfix**, a tela Músicas ficou parada no primeiro quadro. As listras pretas do teste anterior sumiram. Nenhuma tecla teve efeito visível antes do reinício. Ainda não se sabe o que o provocou.
+- **No simulador para Windows**, a interface usa uma biblioteca fictícia. As [capturas de tela](README.md#screenshots) mostram o simulador. Não há fotos da interface no aparelho.
+- **No código atual**, a versão AG7 Hotfix Final v2 pode ser reproduzida byte a byte. Ela nunca foi instalada no aparelho. Áudio, Bluetooth, favoritos e equalizador também aguardam testes físicos.
 
-Detalhes, o SHA-256 da última versão testada e por onde começar:
-[docs/CURRENT_STATUS.md](docs/CURRENT_STATUS.md).
+O [registro técnico](docs/CURRENT_STATUS.md) separa as versões, informa os valores de SHA-256 registrados e apresenta as hipóteses em aberto.
 
 ## Como funciona, em uma frase
 
-Uma única instrução do firmware original (a chamada que monta a tela do
-"Gravador") é desviada para um pequeno "Gate" que confere a integridade do
-NOVA e, se estiver tudo certo, inicia uma segunda instância de LVGL que
-desenha pela própria rotina de LCD do aparelho; se algo não bater, abre o
-Gravador original. Mais em
-[docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md).
+Ao escolher **Gravador**, uma rotina de verificação confere a integridade do NOVA e, se tudo estiver certo, inicia uma segunda instância de LVGL que desenha pela rotina de LCD do aparelho. Se a verificação falhar, o fluxo volta ao Gravador original. Veja a [arquitetura](docs/architecture/ARCHITECTURE.md).
 
 ## Histórico resumido
 
 | Versão | Resultado no aparelho |
 |---|---|
-| AG3 | Gravador original abriu; o desvio estava na página errada (10 em vez de 24) |
-| AG4 | Gravador original travou; reinício após ~10 s |
-| AG5 | Gravador original abriu; o desvio estava num diálogo de erro, fora do caminho normal |
-| AG6 | Ao escolher "Gravador", nada abria |
-| D1 | Teste mínimo: tela azul sólida — primeira escrita própria no LCD |
-| D2 | Teste de timer: tela vermelha permanente (sem o verde esperado) |
-| AG7 | Primeira interface NOVA na tela, com listras pretas; teclas sem resposta; reinício |
-| AG7 Hotfix | Interface estática em "Músicas", sem listras; teclas sem resposta; reinício em ~5 s |
-| AG7 Hotfix Final v2 | gerada, **não testada** |
+| AG3 | Abriu o Gravador original. O desvio apontava para a página 10 em vez da 24. |
+| AG4 | O Gravador original travou. O aparelho reiniciou depois de cerca de 10 segundos. |
+| AG5 | Abriu o Gravador original. O desvio estava num diálogo de erro, fora do caminho normal. |
+| AG6 | Nada abriu ao selecionar Gravador. |
+| D1 | A tela ficou azul. Foi a primeira vez que o código do projeto desenhou diretamente no LCD. |
+| D2 | A tela ficou vermelha. O temporizador deveria mudar a cor para verde. |
+| AG7 | A interface apareceu com listras pretas. As teclas não responderam e o aparelho reiniciou. |
+| AG7 Hotfix | A tela Músicas apareceu sem listras. As teclas não responderam e o aparelho reiniciou em cerca de 5 segundos. |
+| AG7 Hotfix Final v2 | Versão gerada e **nunca testada no aparelho**. |
 
-As falhas foram mantidas de propósito: são a parte mais útil do registro.
-História completa (em inglês): [docs/history/DEVELOPMENT_HISTORY.md](docs/history/DEVELOPMENT_HISTORY.md).
-Os relatórios originais, muitos em português, estão em
-[research/reports/](research/reports/) (com dados pessoais removidos).
+Registrei também as tentativas que falharam para que quem retomar o projeto possa partir do que já foi observado. Consulte o [histórico completo em inglês](docs/history/DEVELOPMENT_HISTORY.md) e os [relatórios originais](research/reports/), muitos em português, com os dados pessoais removidos.
 
 ## Compilar e testar
+
+Os testes no computador usam dados fictícios. Para conferir os pré-requisitos, consulte o [guia de compilação](docs/getting-started/BUILDING.md).
 
 ```text
 git clone --recurse-submodules https://github.com/victormrreis/yp3-nova-os.git
@@ -79,29 +52,19 @@ python tests/run_host_tests.py          # testes no PC, com dados fictícios
 python tools/host/build_firmware.py     # payload ARM (arm-none-eabi-gcc 14.2.Rel1)
 ```
 
-Gerar um pacote instalável exige um dump da flash do **seu próprio**
-aparelho; nenhum firmware original é distribuído aqui. Guia completo:
-[docs/getting-started/BUILDING.md](docs/getting-started/BUILDING.md).
+Para gerar um pacote instalável, você precisa de uma cópia da memória flash do **seu próprio aparelho**. O repositório não distribui o firmware original.
 
 ## Riscos
 
-* O aparelho pode travar, reiniciar em ciclo, corromper o firmware ou não
-  ligar mais.
-* Validações offline não garantem funcionamento físico: todas as versões que
-  falharam tinham passado nelas.
-* Voltar para a tela inicial original depois de um reinício **não** significa
-  que o firmware original foi restaurado.
-* Faça backup do cartão e da flash antes de qualquer coisa.
+- O aparelho pode travar, entrar em um ciclo de reinícios, corromper o firmware ou parar de ligar.
+- Todas as versões que falharam no aparelho tinham passado nas verificações offline.
+- Voltar à tela inicial depois de um reinício **não restaura o firmware original**. A imagem modificada permanece na memória flash.
+- Faça backup do cartão e da memória flash antes de qualquer intervenção. Consulte as [limitações de recuperação](docs/recovery/RECOVERY.md).
 
 ## Como participar
 
-Issues, melhorias de documentação (inclusive traduções), análises do firmware
-e correções são bem-vindas — veja [CONTRIBUTING.md](CONTRIBUTING.md) e o
-[roadmap](ROADMAP.md). Escreva em inglês ou português. O projeto está em
-pausa, não abandonado: revisões podem demorar.
+O projeto aceita relatos de testes, traduções, melhorias na documentação, análises de firmware e correções em inglês ou português. Consulte o [guia de contribuição](CONTRIBUTING.md) e o [plano de desenvolvimento](ROADMAP.md). As revisões podem demorar durante a pausa.
 
 ## Licença
 
-Código: MIT ([LICENSE](LICENSE)). Documentação e capturas: CC BY 4.0
-([LICENSE-DOCS](LICENSE-DOCS)). Componentes de terceiros:
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+A [licença MIT](LICENSE) cobre o código. A documentação e as capturas de tela usam [CC BY 4.0](LICENSE-DOCS). Consulte os [avisos de terceiros](THIRD_PARTY_NOTICES.md) para os demais componentes.
