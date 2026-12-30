@@ -45,6 +45,9 @@ saw with timings, and anything you changed. Photos of the screen are welcome
 * Run `python tests/run_host_tests.py` and `python tools/host/build_firmware.py`.
   If your change alters `nova_fw.bin`, say so — the reproducible hash in the
   docs then needs updating.
+  During development, `python tests/run_host_tests.py -k NAME` runs only the
+  host tests whose names contain `NAME`; run the full command before opening a
+  pull request.
 * Keep the existing code style (tabs in C, short comments that say why).
 * Do not add tools that write to a device without discussion first.
 * By contributing you agree your code is MIT-licensed and your documentation
